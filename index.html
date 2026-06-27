@@ -1,0 +1,1581 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Subodh Wagh — Systems &amp; Network Engineer</title>
+<meta name="description" content="M.Sc. Computer Science student building core systems utilities—concurrent Go engines, EVPN-VXLAN fabrics, compilers, and assemblers from scratch." />
+
+<!--
+  SECURITY HEADERS via meta http-equiv
+  Note: GitHub Pages cannot set real HTTP headers.
+  These meta-CSP tags are a best-effort fallback.
+  For real header enforcement, migrate to Cloudflare Pages or Netlify.
+
+  CSP allows:
+    - default-src 'self'         → no inline scripts/styles by default
+    - style-src 'self' 'nonce-…' → only our own CSS + nonce-tagged inline styles
+    - script-src 'self' 'nonce-…'→ only our own JS + nonce-tagged inline scripts
+    - font-src 'self'            → self-hosted fonts only (no Google Fonts once downloaded)
+    - connect-src formspree.io   → contact form POST target
+    - frame-ancestors 'none'     → clickjacking protection
+    - form-action formspree.io   → form can only POST to Formspree
+    - base-uri 'self'            → prevent base tag injection
+-->
+<meta http-equiv="Content-Security-Policy"
+  content="
+    default-src 'self';
+    script-src 'self' 'nonce-sw2026static';
+    style-src 'self' 'nonce-sw2026static';
+    font-src 'self';
+    connect-src https://formspree.io;
+    img-src 'self' data:;
+    form-action https://formspree.io;
+    frame-ancestors 'none';
+    base-uri 'self';
+  " />
+<meta http-equiv="X-Content-Type-Options" content="nosniff" />
+<meta http-equiv="X-Frame-Options" content="DENY" />
+<meta http-equiv="Referrer-Policy" content="strict-origin-when-cross-origin" />
+<meta http-equiv="Permissions-Policy" content="camera=(), microphone=(), geolocation=()" />
+
+<!--
+  FONT LOADING STRATEGY
+  1. Preload the two most-used woff2 files (nav + hero render on these)
+  2. @font-face in CSS with font-display: swap so text shows immediately
+  3. Google Fonts is the fallback if you haven't run fonts/download.sh yet
+     (remove the Google Fonts link after running the script)
+-->
+<link rel="preload" href="./fonts/jbm-700.woff2" as="font" type="font/woff2" crossorigin />
+<link rel="preload" href="./fonts/inter-400.woff2" as="font" type="font/woff2" crossorigin />
+
+<!-- Google Fonts fallback — remove after running fonts/download.sh -->
+<!-- <link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&family=Inter:wght@400;500&display=swap" rel="stylesheet" /> -->
+
+<style nonce="sw2026static">
+/* ── Self-hosted fonts ── */
+@font-face {
+  font-family: 'JetBrains Mono';
+  src: url('./fonts/jbm-400.woff2') format('woff2');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'JetBrains Mono';
+  src: url('./fonts/jbm-500.woff2') format('woff2');
+  font-weight: 500;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'JetBrains Mono';
+  src: url('./fonts/jbm-700.woff2') format('woff2');
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Inter';
+  src: url('./fonts/inter-400.woff2') format('woff2');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Inter';
+  src: url('./fonts/inter-500.woff2') format('woff2');
+  font-weight: 500;
+  font-style: normal;
+  font-display: swap;
+}
+
+/* ── Reset ── */
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+/* ── Reduced motion ── */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+  html { scroll-behavior: auto; }
+}
+
+/* ── Tokens ── */
+:root {
+  --bg:            #0c0f0e;
+  --bg-card:       #111514;
+  --bg-card-hover: #161b1a;
+  --border:        #1e2825;
+  --border-accent: #234a3a;
+  --amber:         #d4860f;
+  --amber-dim:     #8a5509;
+  --amber-glow:    #f5a623;
+  --teal:          #1a9e75;
+  --teal-dim:      #0d6b4f;
+  --text-primary:  #e8ede8;
+  --text-secondary:#8fa89a;
+  --text-muted:    #4a5e56;
+  --mono: 'JetBrains Mono', 'Courier New', monospace;
+  --sans: 'Inter', system-ui, sans-serif;
+  --nav-h: 52px;
+}
+
+html { scroll-behavior: smooth; }
+
+body {
+  background: var(--bg);
+  color: var(--text-primary);
+  font-family: var(--sans);
+  font-size: 15px;
+  line-height: 1.7;
+  min-height: 100vh;
+  overflow-x: hidden;
+}
+
+/* Scanlines — will-change: none keeps it off the GPU repaint path */
+body::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  background: repeating-linear-gradient(
+    0deg, transparent, transparent 2px,
+    rgba(0,0,0,0.025) 2px, rgba(0,0,0,0.025) 4px
+  );
+  pointer-events: none;
+  z-index: 999;
+  will-change: auto;
+}
+
+a { color: var(--amber); text-decoration: none; transition: color 0.2s; }
+a:hover { color: var(--amber-glow); }
+
+/* ── Focus ring — keyboard accessible ── */
+:focus-visible {
+  outline: 2px solid var(--amber);
+  outline-offset: 3px;
+  border-radius: 2px;
+}
+
+/* ── Layout ── */
+.container { max-width: 860px; margin: 0 auto; padding: 0 2rem; }
+
+/* ── Nav ── */
+nav {
+  position: fixed;
+  top: 0; left: 0; right: 0;
+  z-index: 100;
+  height: var(--nav-h);
+  border-bottom: 1px solid var(--border);
+  background: rgba(12,15,14,0.92);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+.nav-inner {
+  max-width: 860px;
+  margin: 0 auto;
+  padding: 0 2rem;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+/* Update your .nav-sig CSS block to match this: */
+.nav-sig {
+  font-family: var(--mono);
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--amber);
+  letter-spacing: 0.05em;
+  flex-shrink: 0;
+  cursor: pointer;          /* Shows the pointer finger icon on hover */
+  text-decoration: none;    /* Prevents default browser underlines */
+}
+
+.nav-sig:hover {
+  color: var(--amber-glow); /* Smooth transitions when hovering over the prompt */
+}
+/* Desktop nav links */
+.nav-links {
+  display: flex;
+  gap: 1.75rem;
+  list-style: none;
+}
+.nav-links a {
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--text-muted);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  transition: color 0.2s;
+}
+.nav-links a:hover { color: var(--text-primary); }
+
+/* Hamburger — mobile only */
+.hamburger {
+  display: none;
+  flex-direction: column;
+  justify-content: center;
+  gap: 5px;
+  width: 36px;
+  height: 36px;
+  background: none;
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  cursor: pointer;
+  padding: 8px;
+  transition: border-color 0.2s;
+}
+.hamburger:hover { border-color: var(--amber-dim); }
+.hamburger span {
+  display: block;
+  width: 100%;
+  height: 1px;
+  background: var(--text-secondary);
+  transition: transform 0.25s, opacity 0.2s;
+}
+.hamburger[aria-expanded="true"] span:nth-child(1) { transform: translateY(6px) rotate(45deg); }
+.hamburger[aria-expanded="true"] span:nth-child(2) { opacity: 0; }
+.hamburger[aria-expanded="true"] span:nth-child(3) { transform: translateY(-6px) rotate(-45deg); }
+
+/* Mobile drawer */
+.mobile-drawer {
+  display: none;
+  position: fixed;
+  top: var(--nav-h);
+  left: 0; right: 0;
+  background: rgba(12,15,14,0.97);
+  border-bottom: 1px solid var(--border);
+  z-index: 99;
+  padding: 1.25rem 2rem 1.5rem;
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+}
+.mobile-drawer.open { display: block; }
+.mobile-drawer ul {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+}
+.mobile-drawer ul li a {
+  display: block;
+  font-family: var(--mono);
+  font-size: 13px;
+  color: var(--text-secondary);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  padding: 0.85rem 0;
+  border-bottom: 1px solid var(--border);
+  transition: color 0.2s;
+}
+.mobile-drawer ul li:last-child a { border-bottom: none; }
+.mobile-drawer ul li a:hover { color: var(--amber); }
+
+/* ── Hero ── */
+.hero {
+  padding: 130px 0 80px;
+  border-bottom: 1px solid var(--border);
+}
+.hero-label {
+  font-family: var(--mono);
+  font-size: 11px;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: var(--amber);
+  margin-bottom: 1.5rem;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.hero-label::before {
+  content: '';
+  display: inline-block;
+  width: 28px; height: 1px;
+  background: var(--amber);
+}
+.hero-name {
+  font-family: var(--mono);
+  font-size: clamp(2.2rem, 6vw, 4rem);
+  font-weight: 700;
+  color: var(--text-primary);
+  line-height: 1.08;
+  letter-spacing: -0.02em;
+  margin-bottom: 0.5rem;
+}
+.hero-title {
+  font-family: var(--mono);
+  font-size: 1rem;
+  font-weight: 400;
+  color: var(--teal);
+  letter-spacing: 0.04em;
+  margin-bottom: 2rem;
+}
+.hero-statement {
+  font-size: 1rem;
+  color: var(--text-secondary);
+  max-width: 560px;
+  line-height: 1.75;
+  margin-bottom: 2.5rem;
+  border-left: 2px solid var(--border-accent);
+  padding-left: 1.25rem;
+}
+.hero-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.65rem;
+}
+.hero-link {
+  font-family: var(--mono);
+  font-size: 12px;
+  letter-spacing: 0.06em;
+  color: var(--text-muted);
+  border: 1px solid var(--border);
+  padding: 7px 14px;
+  border-radius: 3px;
+  transition: border-color 0.2s, color 0.2s, background 0.2s;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+.hero-link:hover {
+  color: var(--amber);
+  border-color: var(--amber-dim);
+  background: rgba(212,134,15,0.05);
+}
+.hero-link svg { width: 14px; height: 14px; flex-shrink: 0; }
+
+/* Email link — assembled by JS, hidden until ready */
+#email-link { display: none; }
+#email-link.ready { display: inline-flex; }
+
+/* ── Section ── */
+section { padding: 72px 0; border-bottom: 1px solid var(--border); }
+.section-eyebrow {
+  font-family: var(--mono);
+  font-size: 11px;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: var(--amber);
+  margin-bottom: 2.5rem;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.section-eyebrow::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: var(--border);
+}
+
+/* ── Skills grid ── */
+.skills-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 1px;
+  background: var(--border);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  overflow: hidden;
+}
+.skill-cell {
+  background: var(--bg-card);
+  padding: 1.25rem 1.4rem;
+  transition: background 0.18s;
+  min-width: 0;
+}
+.skill-cell:hover { background: var(--bg-card-hover); }
+.skill-cell-label {
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: 0.15em;
+  text-transform: uppercase;
+  color: var(--teal);
+  margin-bottom: 0.75rem;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.skill-cell-label::before { content: '//'; color: var(--text-muted); font-size: 9px; }
+.skill-tags { display: flex; flex-wrap: wrap; gap: 6px; }
+.tag {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--text-secondary);
+  background: rgba(255,255,255,0.03);
+  border: 1px solid var(--border);
+  padding: 3px 8px;
+  border-radius: 2px;
+}
+
+/* ── Project cards ── */
+.projects-list {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  background: var(--border);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  overflow: hidden;
+}
+.project-card {
+  background: var(--bg-card);
+  padding: 1.75rem;
+  transition: background 0.18s;
+}
+.project-card:hover { background: var(--bg-card-hover); }
+.project-num {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--text-muted);
+  margin-bottom: 0.4rem;
+}
+.project-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-bottom: 0.9rem;
+}
+.project-title {
+  font-family: var(--mono);
+  font-size: 0.95rem;
+  font-weight: 500;
+  color: var(--text-primary);
+}
+.project-year {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--text-muted);
+  white-space: nowrap;
+  padding-top: 2px;
+}
+.project-stack { display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 1.1rem; }
+.stack-badge {
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: 0.06em;
+  color: var(--amber);
+  background: rgba(212,134,15,0.08);
+  border: 1px solid rgba(212,134,15,0.2);
+  padding: 2px 8px;
+  border-radius: 2px;
+}
+.project-bullets { list-style: none; display: flex; flex-direction: column; gap: 0.55rem; }
+.project-bullets li {
+  font-size: 13.5px;
+  color: var(--text-secondary);
+  padding-left: 1.4rem;
+  position: relative;
+  line-height: 1.6;
+}
+.project-bullets li::before {
+  content: '→';
+  position: absolute;
+  left: 0;
+  color: var(--teal-dim);
+  font-family: var(--mono);
+  font-size: 12px;
+  top: 2px;
+}
+.project-footer { margin-top: 1.2rem; }
+.view-code {
+  font-family: var(--mono);
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  color: var(--text-muted);
+  border: 1px solid var(--border);
+  padding: 5px 12px;
+  border-radius: 2px;
+  transition: color 0.2s, border-color 0.2s;
+  display: inline-block;
+}
+.view-code:hover { color: var(--amber); border-color: var(--amber-dim); }
+
+/* ── Timeline / Education ── */
+.timeline { display: flex; flex-direction: column; }
+.timeline-item {
+  display: grid;
+  grid-template-columns: 160px 1fr;
+  gap: 2rem;
+  padding: 2rem 0;
+  border-bottom: 1px solid var(--border);
+}
+.timeline-item:last-child { border-bottom: none; padding-bottom: 0; }
+.timeline-period { font-family: var(--mono); font-size: 11px; color: var(--amber); letter-spacing: 0.1em; margin-bottom: 0.4rem; }
+.timeline-institution { font-size: 12.5px; color: var(--text-muted); line-height: 1.5; }
+.timeline-degree { font-family: var(--mono); font-size: 14px; font-weight: 500; color: var(--text-primary); margin-bottom: 0.5rem; }
+.timeline-cgpa { font-family: var(--mono); font-size: 12px; color: var(--teal); margin-top: 0.4rem; }
+.timeline-tracks { margin-top: 0.75rem; display: flex; flex-wrap: wrap; gap: 5px; }
+.track-badge {
+  font-family: var(--mono);
+  font-size: 10px;
+  color: var(--text-muted);
+  border: 1px solid var(--border);
+  padding: 2px 8px;
+  border-radius: 2px;
+}
+
+/* ── Leadership ── */
+.leadership-block {
+  border-left: 2px solid var(--border-accent);
+  padding-left: 1.4rem;
+}
+.leadership-title { font-family: var(--mono); font-size: 13px; font-weight: 500; color: var(--text-primary); margin-bottom: 0.35rem; }
+.leadership-detail { font-size: 13.5px; color: var(--text-secondary); }
+
+/* ── Contact section ── */
+#contact { padding: 72px 0; border-bottom: 1px solid var(--border); }
+.contact-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 3rem;
+  align-items: start;
+}
+.contact-blurb {
+  font-size: 14px;
+  color: var(--text-secondary);
+  line-height: 1.75;
+  margin-bottom: 1.5rem;
+}
+.contact-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+}
+.contact-meta-item {
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--text-muted);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.contact-meta-item svg { width: 13px; height: 13px; flex-shrink: 0; color: var(--teal-dim); }
+
+/* ── Form ── */
+.form-group { display: flex; flex-direction: column; gap: 0.4rem; margin-bottom: 1rem; }
+.form-label { font-family: var(--mono); font-size: 10px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--text-muted); }
+.form-input, .form-textarea {
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  color: var(--text-primary);
+  font-family: var(--sans);
+  font-size: 14px;
+  padding: 10px 12px;
+  width: 100%;
+  transition: border-color 0.2s;
+  outline: none;
+  -webkit-appearance: none;
+}
+.form-input:focus, .form-textarea:focus { border-color: var(--teal-dim); }
+.form-textarea { min-height: 110px; resize: vertical; line-height: 1.6; }
+.form-input::placeholder, .form-textarea::placeholder { color: var(--text-muted); }
+
+.form-submit {
+  font-family: var(--mono);
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--bg);
+  background: var(--amber);
+  border: none;
+  border-radius: 3px;
+  padding: 10px 20px;
+  cursor: pointer;
+  transition: background 0.2s, opacity 0.2s;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+.form-submit:hover { background: var(--amber-glow); }
+.form-submit:disabled { opacity: 0.5; cursor: not-allowed; }
+
+/* Honeypot field — hidden from humans, traps bots */
+.hp-field { position: absolute; left: -9999px; width: 1px; height: 1px; overflow: hidden; opacity: 0; }
+
+/* Form status messages */
+.form-status {
+  font-family: var(--mono);
+  font-size: 12px;
+  padding: 10px 14px;
+  border-radius: 3px;
+  margin-top: 0.75rem;
+  display: none;
+}
+.form-status.success {
+  display: block;
+  color: var(--teal);
+  background: rgba(26,158,117,0.08);
+  border: 1px solid rgba(26,158,117,0.2);
+}
+.form-status.error {
+  display: block;
+  color: #c0392b;
+  background: rgba(192,57,43,0.08);
+  border: 1px solid rgba(192,57,43,0.2);
+}
+
+/* ── Footer ── */
+footer { padding: 2rem 0; text-align: center; }
+.footer-text { font-family: var(--mono); font-size: 11px; color: var(--text-muted); letter-spacing: 0.08em; }
+
+/* ── Print styles ── */
+@media print {
+  nav, .hamburger, .mobile-drawer, #contact { display: none !important; }
+  body { background: white; color: black; font-size: 12pt; }
+  .hero { padding: 2rem 0 1rem; border: none; }
+  section { padding: 1.5rem 0; border-bottom: 1px solid #ccc; }
+  a { color: inherit; }
+  .project-card, .skill-cell { background: none; border: 1px solid #ddd; }
+}
+
+/* ── Responsive ── */
+@media (max-width: 700px) {
+  .container { padding: 0 1.25rem; }
+  section { padding: 52px 0; }
+  .hero { padding: 100px 0 60px; }
+
+  /* Nav: show hamburger, hide desktop links */
+  .nav-links { display: none; }
+  .hamburger { display: flex; }
+
+  /* Skills: force 2-col on mobile using fixed 50% */
+  .skills-grid { grid-template-columns: 1fr 1fr; }
+
+  /* Timeline: single column */
+  .timeline-item { grid-template-columns: 1fr; gap: 0.5rem; }
+  .timeline-meta { display: flex; gap: 0.5rem; align-items: baseline; flex-wrap: wrap; }
+  .timeline-institution { font-size: 11.5px; }
+
+  /* Contact: stack form below blurb */
+  .contact-grid { grid-template-columns: 1fr; gap: 2rem; }
+
+  /* Project header: stack on very narrow */
+  .project-header { flex-direction: column; gap: 0.25rem; }
+  .project-year { padding-top: 0; }
+}
+
+@media (max-width: 400px) {
+  .skills-grid { grid-template-columns: 1fr; }
+  .hero-name { font-size: 2rem; }
+}
+
+/* ── Hero canvas ── */
+.hero-canvas-wrap {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 0;
+}
+#hero-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  opacity: 0.55;
+}
+.hero { position: relative; }
+.hero .container { position: relative; z-index: 1; }
+
+/* ── Scroll reveal ── */
+.reveal {
+  opacity: 0;
+  transform: translateY(22px);
+  transition: opacity 0.55s cubic-bezier(0.22,1,0.36,1),
+              transform 0.55s cubic-bezier(0.22,1,0.36,1);
+}
+.reveal.visible {
+  opacity: 1;
+  transform: translateY(0);
+}
+.reveal-delay-1 { transition-delay: 0.08s; }
+.reveal-delay-2 { transition-delay: 0.16s; }
+.reveal-delay-3 { transition-delay: 0.24s; }
+.reveal-delay-4 { transition-delay: 0.32s; }
+
+/* ── Tag stagger ── */
+.tag {
+  opacity: 0;
+  transform: scale(0.88);
+  transition: opacity 0.25s ease, transform 0.25s ease;
+}
+.tag.tag-visible {
+  opacity: 1;
+  transform: scale(1);
+}
+
+/* ── Cursor blink on nav sig ── */
+.nav-sig::after {
+  content: '▋';
+  animation: blink 1.1s step-start infinite;
+  margin-left: 1px;
+  font-size: 0.8em;
+  opacity: 0.7;
+}
+@keyframes blink {
+  0%, 100% { opacity: 0.7; }
+  50% { opacity: 0; }
+}
+
+/* ── Reduced motion: kill everything ── */
+@media (prefers-reduced-motion: reduce) {
+  .reveal { opacity: 1; transform: none; transition: none; }
+  .tag { opacity: 1; transform: none; transition: none; }
+  .nav-sig::after { animation: none; opacity: 0.7; }
+  #hero-canvas { display: none; }
+}
+</style>
+</head>
+<body>
+
+<!-- Nav -->
+<nav role="navigation" aria-label="Primary">
+  <div class="nav-inner">
+   <a href="#" class="nav-sig" aria-label="Back to top">sw@systems:~$</a>
+    <ul class="nav-links" id="desktop-nav">
+      <li><a href="#skills">skills</a></li>
+      <li><a href="#projects">projects</a></li>
+      <li><a href="#education">education</a></li>
+      <li><a href="#contact">contact</a></li>
+    </ul>
+    <button
+      class="hamburger"
+      id="hamburger"
+      aria-expanded="false"
+      aria-controls="mobile-drawer"
+      aria-label="Open menu"
+    >
+      <span></span><span></span><span></span>
+    </button>
+  </div>
+</nav>
+
+<!-- Mobile drawer -->
+<div class="mobile-drawer" id="mobile-drawer" role="navigation" aria-label="Mobile">
+  <ul>
+    <li><a href="#skills"    class="drawer-link">skills</a></li>
+    <li><a href="#projects"  class="drawer-link">projects</a></li>
+    <li><a href="#education" class="drawer-link">education</a></li>
+    <li><a href="#contact"   class="drawer-link">contact</a></li>
+  </ul>
+</div>
+
+<!-- Hero -->
+<header class="hero">
+  <div class="hero-canvas-wrap" aria-hidden="true">
+    <canvas id="hero-canvas"></canvas>
+  </div>
+  <div class="container">
+    <div class="hero-label">Systems &amp; Network Engineer</div>
+    <h1 class="hero-name">Subodh<br>Wagh</h1>
+    <div class="hero-title">M.Sc. Computer Science · Graduating 2026</div>
+    <p class="hero-statement">
+      Handbuilding core utilities—from concurrent Go network storage to isolated
+      EVPN-VXLAN fabrics—to understand OS-level constraints.
+    </p>
+    <div class="hero-links">
+      <a class="hero-link"
+         href="https://github.com/subodh2003"
+         target="_blank"
+         rel="noopener noreferrer"
+         aria-label="GitHub profile">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 19c-5 1.5-5-2.5-7-3m14 6v-3.87a3.37 3.37 0 0 0-.94-2.61c3.14-.35 6.44-1.54 6.44-7A5.44 5.44 0 0 0 20 4.77 5.07 5.07 0 0 0 19.91 1S18.73.65 16 2.48a13.38 13.38 0 0 0-7 0C6.27.65 5.09 1 5.09 1A5.07 5.07 0 0 0 5 4.77a5.44 5.44 0 0 0-1.5 3.78c0 5.42 3.3 6.61 6.44 7A3.37 3.37 0 0 0 9 18.13V22"/></svg>
+        github.com/subodh2003
+      </a>
+      <a class="hero-link"
+         href="https://linkedin.com/in/subodh-wagh"
+         target="_blank"
+         rel="noopener noreferrer"
+         aria-label="LinkedIn profile">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 8a6 6 0 0 1 6 6v7h-4v-7a2 2 0 0 0-2-2 2 2 0 0 0-2 2v7h-4v-7a6 6 0 0 1 6-6z"/><rect x="2" y="9" width="4" height="12"/><circle cx="4" cy="4" r="2"/></svg>
+        linkedin.com/in/subodh-wagh
+      </a>
+      <!--
+        Email link assembled by JS — never in DOM as plain text.
+        See the script at the bottom for the obfuscation logic.
+      -->
+      <a class="hero-link" id="email-link" aria-label="Send email">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22,6 12,13 2,6"/></svg>
+        <span id="email-display"></span>
+      </a>
+    </div>
+  </div>
+</header>
+
+<!-- Skills -->
+<section id="skills" aria-labelledby="skills-heading">
+  <div class="container">
+    <div class="section-eyebrow" id="skills-heading">Core capabilities</div>
+    <div class="skills-grid">
+      <div class="skill-cell">
+        <div class="skill-cell-label">Languages</div>
+        <div class="skill-tags">
+          <span class="tag">C</span><span class="tag">Python</span>
+          <span class="tag">Go</span><span class="tag">Bash</span>
+          <span class="tag">x86 ASM</span>
+        </div>
+      </div>
+      <div class="skill-cell">
+        <div class="skill-cell-label">Networking</div>
+        <div class="skill-tags">
+          <span class="tag">BGP</span><span class="tag">EVPN T2/T5</span>
+          <span class="tag">VXLAN</span><span class="tag">Symmetric IRB</span>
+          <span class="tag">VRFs</span><span class="tag">TCP/IP sockets</span>
+        </div>
+      </div>
+      <div class="skill-cell">
+        <div class="skill-cell-label">Linux internals</div>
+        <div class="skill-tags">
+          <span class="tag">Net namespaces</span><span class="tag">Kernel isolation</span>
+          <span class="tag">Linux bridges</span><span class="tag">veth pairs</span>
+          <span class="tag">Multithreading</span>
+        </div>
+      </div>
+      <div class="skill-cell">
+        <div class="skill-cell-label">Infra &amp; tools</div>
+        <div class="skill-tags">
+          <span class="tag">FRRouting</span><span class="tag">vtysh</span>
+          <span class="tag">NeST</span><span class="tag">Docker</span>
+          <span class="tag">Kubernetes</span><span class="tag">tcpdump</span>
+          <span class="tag">Wireshark</span><span class="tag">Git</span>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- Projects -->
+<section id="projects" aria-labelledby="projects-heading">
+  <div class="container">
+    <div class="section-eyebrow" id="projects-heading">Projects</div>
+    <div class="projects-list">
+
+      <div class="project-card reveal reveal-delay-1">
+        <div class="project-num">01</div>
+        <div class="project-header">
+          <div class="project-title">High-Performance Remote KV Cache Vault</div>
+          <div class="project-year">2026</div>
+        </div>
+        <div class="project-stack">
+          <span class="stack-badge">Go</span>
+          <span class="stack-badge">Linux TCP Sockets</span>
+          <span class="stack-badge">Systems Programming</span>
+          <span class="stack-badge">Concurrency</span>
+        </div>
+        <ul class="project-bullets">
+          <li>Multithreaded network storage vault in Go with custom framing over bare TCP sockets—designed for fast memory swapping in GPU contexts.</li>
+          <li>Resolved lock contention by restructuring the data layer into a 256-shard segmented map, eliminating global pauses under peak thread load.</li>
+          <li>Killed interleaving deadlocks through strict internal index rank ordering across concurrent multi-key write paths.</li>
+        </ul>
+        <div class="project-footer">
+          <a class="view-code" href="https://github.com/subodh2003/remote-kv-cache-vault" target="_blank" rel="noopener noreferrer">view source →</a>
+        </div>
+      </div>
+
+      <div class="project-card reveal reveal-delay-2">
+        <div class="project-num">02</div>
+        <div class="project-header">
+          <div class="project-title">EVPN-VXLAN Data Center Fabric Emulator</div>
+          <div class="project-year">2025 – 2026</div>
+        </div>
+        <div class="project-stack">
+          <span class="stack-badge">Python</span><span class="stack-badge">NeST</span>
+          <span class="stack-badge">Linux Namespaces</span><span class="stack-badge">FRRouting</span>
+          <span class="stack-badge">BGP</span><span class="stack-badge">VXLAN</span>
+        </div>
+        <ul class="project-bullets">
+          <li>Python automation layer over the NeST API to spin up, configure, and tear down multi-tier Spine-Leaf topologies programmatically.</li>
+          <li>Stitched routing domains by hand inside bare Linux using network namespaces, veth pairs, and per-tenant VRF profiles.</li>
+          <li>Programmatic control plane pushing FRRouting daemon configs for underlay BGP peering and Symmetric L3 EVPN overlays.</li>
+        </ul>
+        <div class="project-footer">
+          <a class="view-code" href="https://github.com/subodh2003" target="_blank" rel="noopener noreferrer">view source →</a>
+        </div>
+      </div>
+
+      <div class="project-card reveal reveal-delay-3">
+        <div class="project-num">03</div>
+        <div class="project-header">
+          <div class="project-title">Custom Recursive-Descent Compiler</div>
+          <div class="project-year">2025</div>
+        </div>
+        <div class="project-stack">
+          <span class="stack-badge">C</span><span class="stack-badge">x86-64 Assembly</span>
+        </div>
+        <ul class="project-bullets">
+          <li>Lexical analyzer and recursive-descent parser written in pure C, emitting raw x86-64 from custom grammar rules directly.</li>
+          <li>Memory scope and variable lifetime tracking via hand-rolled symbol tables with strict manual register allocation.</li>
+          <li>Full translation for conditional branches, loops, and stack frames with preserved execution semantics throughout.</li>
+        </ul>
+        <div class="project-footer">
+          <a class="view-code" href="https://github.com/subodh2003/Custom-Recursive-Descent-Compiler" target="_blank" rel="noopener noreferrer">view source →</a>
+        </div>
+      </div>
+
+      <div class="project-card reveal reveal-delay-4">
+        <div class="project-num">04</div>
+        <div class="project-header">
+          <div class="project-title">Two-Pass x86 Instruction Assembler</div>
+          <div class="project-year">2025</div>
+        </div>
+        <div class="project-stack">
+          <span class="stack-badge">Python</span><span class="stack-badge">x86 ISA</span>
+        </div>
+        <ul class="project-bullets">
+          <li>Two-pass architecture in Python handling forward label resolution and instruction-relative offset computation correctly.</li>
+          <li>Custom bitwise translation logic for machine code emission—ModR/M byte encoding, outputs verified against NASM.</li>
+        </ul>
+        <div class="project-footer">
+          <a class="view-code" href="https://github.com/subodh2003/x86_assembler" target="_blank" rel="noopener noreferrer">view source →</a>
+        </div>
+      </div>
+
+    </div>
+  </div>
+</section>
+
+<!-- Education -->
+<section id="education" aria-labelledby="education-heading">
+  <div class="container">
+    <div class="section-eyebrow" id="education-heading">Education</div>
+    <div class="timeline">
+      <div class="timeline-item">
+        <div class="timeline-meta">
+          <div class="timeline-period">2024 – 2026</div>
+          <div class="timeline-institution">Savitribai Phule Pune University</div>
+        </div>
+        <div>
+          <div class="timeline-degree">M.Sc. Computer Science</div>
+          <div class="timeline-cgpa">CGPA 7.82 / 10</div>
+          <div class="timeline-tracks">
+            <span class="track-badge">Distributed Systems</span>
+            <span class="track-badge">Compiler Design</span>
+            <span class="track-badge">Operating Systems</span>
+            <span class="track-badge">Computer Networks</span>
+          </div>
+        </div>
+      </div>
+      <div class="timeline-item">
+        <div class="timeline-meta">
+          <div class="timeline-period">2021 – 2024</div>
+          <div class="timeline-institution">PVP College, Ahilyanagar</div>
+        </div>
+        <div>
+          <div class="timeline-degree">B.Sc. Computer Science</div>
+          <div class="timeline-cgpa">CGPA 8.6 / 10</div>
+        </div>
+      </div>
+    </div>
+
+    <div style="margin-top:3rem">
+      <div class="section-eyebrow">Leadership</div>
+      <div class="leadership-block">
+        <div class="leadership-title">Core Member — CSFG Cell, SPPU</div>
+        <div class="leadership-detail">Organized targeted technical seminars and departmental initiatives across the university's CS programs.</div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- Contact -->
+<section id="contact" aria-labelledby="contact-heading">
+  <div class="container">
+    <div class="section-eyebrow" id="contact-heading">Contact</div>
+    <div class="contact-grid">
+
+      <!-- Left: blurb + meta -->
+      <div>
+        <p class="contact-blurb">
+          Open to systems engineering and networking roles, internships, and research
+          collaboration. Response time typically within 24h.
+        </p>
+        <div class="contact-meta">
+          <!-- Location (Non-clickable link, styled correctly) -->
+          <div class="contact-meta-item">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>
+            <a href="https://www.google.com/maps/search/?api=1&query=Ahilyanagar,+Maharashtra,+India" 
+               target="_blank" 
+               rel="noopener noreferrer" 
+               class="hover:text-emerald-500 transition-colors">
+              Ahilyanagar, Maharashtra, India
+            </a>
+          </div>
+          
+          <!-- Email (Clickable anchor wrapping the dynamically injected span) -->
+          <div class="contact-meta-item" id="footer-email-meta">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22,6 12,13 2,6"/></svg>
+            <a id="contact-email-link" href="#" class="hover:text-emerald-500 transition-colors">
+              <span id="contact-email-display"></span>
+            </a>
+          </div>
+          
+          <!-- GitHub (Clickable anchor linked to your GitHub profile) -->
+          <div class="contact-meta-item">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M9 19c-5 1.5-5-2.5-7-3m14 6v-3.87a3.37 3.37 0 0 0-.94-2.61c3.14-.35 6.44-1.54 6.44-7A5.44 5.44 0 0 0 20 4.77 5.07 5.07 0 0 0 19.91 1S18.73.65 16 2.48a13.38 13.38 0 0 0-7 0C6.27.65 5.09 1 5.09 1A5.07 5.07 0 0 0 5 4.77a5.44 5.44 0 0 0-1.5 3.78c0 5.42 3.3 6.61 6.44 7A3.37 3.37 0 0 0 9 18.13V22"/></svg>
+            <a href="https://github.com/subodh2003" target="_blank" rel="noopener noreferrer" class="hover:text-emerald-500 transition-colors">
+              github.com/subodh2003
+            </a>
+          </div>
+        </div>
+      </div>
+
+      <!-- Right: contact form via Formspree -->
+      <!--
+        SETUP: Replace YOUR_FORMSPREE_ID with your actual endpoint ID.
+        1. Go to https://formspree.io → create a free account → New Form
+        2. Copy the 8-char ID from the endpoint URL (e.g. xpwqabcd)
+        3. Replace YOUR_FORMSPREE_ID below
+        Formspree handles: spam filtering, rate limiting, email delivery
+      -->
+      <form
+        id="contact-form"
+        action="https://formspree.io/f/mdargqav"
+        method="POST"
+        novalidate
+        aria-label="Contact form"
+      >
+        <!-- Honeypot: bots fill this, humans don't see it -->
+        <div class="hp-field" aria-hidden="true">
+          <label for="hp_website">Website</label>
+          <input type="text" id="hp_website" name="_gotcha" tabindex="-1" autocomplete="off" />
+        </div>
+
+        <div class="form-group">
+          <label class="form-label" for="cf-name">Name</label>
+          <input
+            class="form-input"
+            type="text"
+            id="cf-name"
+            name="name"
+            placeholder="Your name"
+            required
+            autocomplete="name"
+            maxlength="100"
+          />
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="cf-email">Email</label>
+          <input
+            class="form-input"
+            type="email"
+            id="cf-email"
+            name="email"
+            placeholder="your@email.com"
+            required
+            autocomplete="email"
+            maxlength="254"
+          />
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="cf-msg">Message</label>
+          <textarea
+            class="form-textarea"
+            id="cf-msg"
+            name="message"
+            placeholder="What are you working on?"
+            required
+            maxlength="2000"
+          ></textarea>
+        </div>
+
+        <button class="form-submit" type="submit" id="form-submit-btn">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
+          Send message
+        </button>
+        <div class="form-status" id="form-status" role="alert" aria-live="polite"></div>
+      </form>
+
+    </div>
+  </div>
+</section>
+
+<!-- Footer -->
+<footer>
+  <div class="container">
+    <div class="footer-text" id="footer-copy">
+      © <span id="copyright-year">2026</span> Subodh Wagh · Ahilyanagar, Maharashtra
+    </div>
+  </div>
+</footer>
+
+<script nonce="sw2026static">
+(function() {
+  'use strict';
+
+/* ─────────────────────────────────────────────
+     1. EMAIL OBFUSCATION
+     Parts are reversed + split so the full address
+     never appears as a string in source.
+     ───────────────────────────────────────────── */
+  (function initEmail() {
+    var parts = ['subodhwagh', '1122', '@', 'gmail', '.', 'com'];
+    var addr  = parts.join('');
+    var href  = 'mailto:' + addr;
+
+    var heroLink    = document.getElementById('email-link');
+    var heroDisplay = document.getElementById('email-display');
+    var contactDisp = document.getElementById('contact-email-display');
+    var contactLink = document.getElementById('contact-email-link'); // Added target for the footer anchor
+
+    if (heroLink && heroDisplay) {
+      heroLink.href = href;
+      heroDisplay.textContent = addr;
+      heroLink.classList.add('ready');
+    }
+    if (contactDisp) {
+      contactDisp.textContent = addr;
+    }
+    if (contactLink) {
+      contactLink.href = href; // Injects the mailto link into the footer anchor
+    }
+  })();
+  (function initCopyright() {
+    var yearEl = document.getElementById('copyright-year');
+    if (yearEl) {
+      yearEl.textContent = new Date().getFullYear();
+    }
+  })();
+  /* ─────────────────────────────────────────────
+     2. MOBILE HAMBURGER MENU
+     ───────────────────────────────────────────── */
+  (function initNav() {
+    var btn    = document.getElementById('hamburger');
+    var drawer = document.getElementById('mobile-drawer');
+    if (!btn || !drawer) return;
+
+    function close() {
+      btn.setAttribute('aria-expanded', 'false');
+      btn.setAttribute('aria-label', 'Open menu');
+      drawer.classList.remove('open');
+    }
+
+    btn.addEventListener('click', function() {
+      var isOpen = btn.getAttribute('aria-expanded') === 'true';
+      if (isOpen) {
+        close();
+      } else {
+        btn.setAttribute('aria-expanded', 'true');
+        btn.setAttribute('aria-label', 'Close menu');
+        drawer.classList.add('open');
+      }
+    });
+
+    /* Close when a nav link is tapped */
+    drawer.querySelectorAll('.drawer-link').forEach(function(link) {
+      link.addEventListener('click', close);
+    });
+
+    /* Close on Escape */
+    document.addEventListener('keydown', function(e) {
+      if (e.key === 'Escape') close();
+    });
+
+    /* Close if viewport grows past mobile breakpoint */
+    var mq = window.matchMedia('(min-width: 700px)');
+    mq.addEventListener('change', function(e) { if (e.matches) close(); });
+  })();
+
+  /* ─────────────────────────────────────────────
+     3. CONTACT FORM
+     Client-side validation → Formspree POST via fetch
+     with debounce, honeypot check, and rate limiting.
+     ───────────────────────────────────────────── */
+  (function initForm() {
+    var form   = document.getElementById('contact-form');
+    var btn    = document.getElementById('form-submit-btn');
+    var status = document.getElementById('form-status');
+    if (!form || !btn || !status) return;
+
+    var lastSubmit = 0;
+    var RATE_LIMIT_MS = 30000; /* 30s client-side cooldown */
+    var submitting = false;
+
+    function showStatus(msg, type) {
+      status.textContent = msg;
+      status.className = 'form-status ' + type;
+    }
+
+    function clearStatus() {
+      status.textContent = '';
+      status.className = 'form-status';
+    }
+
+    function setLoading(on) {
+      submitting = on;
+      btn.disabled = on;
+      btn.querySelector('svg').style.opacity = on ? '0.4' : '1';
+      btn.childNodes[btn.childNodes.length - 1].textContent = on ? ' Sending…' : ' Send message';
+    }
+
+    function validateField(el) {
+      if (!el.value.trim()) return 'Required.';
+      if (el.type === 'email') {
+        /* RFC 5321 simplified check */
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(el.value)) return 'Enter a valid email.';
+      }
+      if (el.maxLength && el.value.length > el.maxLength) {
+        return 'Too long (max ' + el.maxLength + ' chars).';
+      }
+      return null;
+    }
+
+    form.addEventListener('submit', function(e) {
+      e.preventDefault();
+      clearStatus();
+
+      /* Honeypot check */
+      var hp = form.querySelector('[name="_gotcha"]');
+      if (hp && hp.value) return; /* silently drop bot submissions */
+
+      /* Rate limiting */
+      var now = Date.now();
+      if (now - lastSubmit < RATE_LIMIT_MS) {
+        showStatus('Please wait a moment before sending again.', 'error');
+        return;
+      }
+
+      /* Prevent double-submit */
+      if (submitting) return;
+
+      /* Validate fields */
+      var fields = ['cf-name', 'cf-email', 'cf-msg'];
+      for (var i = 0; i < fields.length; i++) {
+        var el  = document.getElementById(fields[i]);
+        var err = validateField(el);
+        if (err) {
+          showStatus(err + ' Check the ' + el.labels[0].textContent.toLowerCase() + ' field.', 'error');
+          el.focus();
+          return;
+        }
+      }
+
+      /* Submit */
+      setLoading(true);
+      var data = new FormData(form);
+
+      fetch(form.action, {
+        method:  'POST',
+        body:    data,
+        headers: { 'Accept': 'application/json' }
+      })
+      .then(function(res) {
+        if (res.ok) {
+          lastSubmit = Date.now();
+          showStatus('Message sent. I\'ll get back to you within 24h.', 'success');
+          form.reset();
+        } else {
+          return res.json().then(function(body) {
+            throw new Error(
+              (body.errors && body.errors.map(function(e) { return e.message; }).join(', '))
+              || 'Submission failed.'
+            );
+          });
+        }
+      })
+      .catch(function(err) {
+        showStatus(
+          err.message.includes('fetch')
+            ? 'Network error — check your connection and try again.'
+            : (err.message || 'Something went wrong. Try emailing directly.'),
+          'error'
+        );
+      })
+      .finally(function() {
+        setLoading(false);
+      });
+    });
+  })();
+
+})();
+</script>
+
+<script nonce="sw2026static">
+/* ══════════════════════════════════════════════════
+   ANIMATIONS MODULE
+   Respects prefers-reduced-motion throughout.
+   Three systems:
+   1. Hero canvas — live EVPN/spine-leaf topology
+   2. Scroll reveal — IntersectionObserver fade+slide
+   3. Tag stagger — skill tags appear sequentially
+   ══════════════════════════════════════════════════ */
+(function() {
+  'use strict';
+  var reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  /* ── 1. HERO CANVAS ─────────────────────────────
+     Draws a minimal spine-leaf network graph.
+     Packets (small circles) travel along edges.
+     Everything is canvas 2D — no WebGL needed.
+     ─────────────────────────────────────────────── */
+  (function initCanvas() {
+    var canvas = document.getElementById('hero-canvas');
+    if (!canvas || reduced) return;
+    var ctx = canvas.getContext('2d');
+
+    var W, H;
+    var DPR = Math.min(window.devicePixelRatio || 1, 2);
+
+    var AMBER     = 'rgba(212,134,15,';
+    var TEAL      = 'rgba(26,158,117,';
+    var TEXT_MUTED= 'rgba(74,94,86,';
+    var BORDER    = 'rgba(30,40,37,';
+
+    /* Node definitions — spine-leaf topology */
+    var NODE_DEFS = [
+      { id: 'sp1', label: 'spine-01', type: 'spine' },
+      { id: 'sp2', label: 'spine-02', type: 'spine' },
+      { id: 'lf1', label: 'leaf-01',  type: 'leaf'  },
+      { id: 'lf2', label: 'leaf-02',  type: 'leaf'  },
+      { id: 'lf3', label: 'leaf-03',  type: 'leaf'  },
+      { id: 'lf4', label: 'leaf-04',  type: 'leaf'  },
+      { id: 'bgp', label: 'bgp-rr',   type: 'ctrl'  },
+    ];
+
+    /* Edges: [fromIdx, toIdx] */
+    var EDGE_DEFS = [
+      [0,2],[0,3],[0,4],[0,5],
+      [1,2],[1,3],[1,4],[1,5],
+      [0,6],[1,6]
+    ];
+
+    var nodes = [];
+    var edges = [];
+    var packets = [];
+    var raf;
+
+    function layout() {
+      W = canvas.parentElement.offsetWidth;
+      H = canvas.parentElement.offsetHeight;
+      canvas.width  = W * DPR;
+      canvas.height = H * DPR;
+      canvas.style.width  = W + 'px';
+      canvas.style.height = H + 'px';
+      ctx.scale(DPR, DPR);
+
+      /* Place nodes — right half of hero so they don't overlap text */
+      var cx = W * 0.72;
+      var cy = H * 0.5;
+
+      /* Spines: two nodes side by side, upper area */
+      var spineY = cy - H * 0.22;
+      var spineGap = W * 0.12;
+
+      /* Leaves: four nodes, lower area */
+      var leafY = cy + H * 0.2;
+      var leafSpan = W * 0.38;
+      var leafStep = leafSpan / 3;
+      var leafStartX = cx - leafSpan / 2;
+
+      /* Control plane node: top-right */
+      var ctrlX = cx + W * 0.18;
+      var ctrlY = spineY - H * 0.14;
+
+      nodes = NODE_DEFS.map(function(def, i) {
+        var x, y;
+        if (def.type === 'spine') {
+          x = cx + (i === 0 ? -spineGap/2 : spineGap/2);
+          y = spineY;
+        } else if (def.type === 'leaf') {
+          var li = i - 2;
+          x = leafStartX + li * leafStep;
+          y = leafY;
+        } else {
+          x = ctrlX;
+          y = ctrlY;
+        }
+        return { id: def.id, label: def.label, type: def.type, x: x, y: y };
+      });
+
+      edges = EDGE_DEFS.map(function(e) {
+        return { from: nodes[e[0]], to: nodes[e[1]] };
+      });
+    }
+
+    /* Spawn a packet on a random edge */
+    function spawnPacket() {
+      if (edges.length === 0) return;
+      var edge = edges[Math.floor(Math.random() * edges.length)];
+      var fwd  = Math.random() > 0.5;
+      packets.push({
+        from: fwd ? edge.from : edge.to,
+        to:   fwd ? edge.to   : edge.from,
+        t:    0,
+        speed: 0.004 + Math.random() * 0.003,
+        color: Math.random() > 0.4 ? AMBER : TEAL
+      });
+    }
+
+    var lastSpawn = 0;
+    var SPAWN_INTERVAL = 420;
+
+    function draw(ts) {
+      ctx.clearRect(0, 0, W, H);
+
+      /* Spawn packets on interval */
+      if (ts - lastSpawn > SPAWN_INTERVAL && packets.length < 18) {
+        spawnPacket();
+        lastSpawn = ts;
+      }
+
+      /* Draw edges */
+      edges.forEach(function(e) {
+        ctx.beginPath();
+        ctx.moveTo(e.from.x, e.from.y);
+        ctx.lineTo(e.to.x, e.to.y);
+        ctx.strokeStyle = BORDER + '0.7)';
+        ctx.lineWidth = 0.75;
+        ctx.setLineDash([4, 6]);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      });
+
+      /* Update + draw packets */
+      packets = packets.filter(function(p) {
+        p.t += p.speed;
+        if (p.t > 1) return false;
+
+        var x = p.from.x + (p.to.x - p.from.x) * p.t;
+        var y = p.from.y + (p.to.y - p.from.y) * p.t;
+
+        /* Fading tail */
+        ctx.beginPath();
+        ctx.arc(x, y, 2.5, 0, Math.PI * 2);
+        ctx.fillStyle = p.color + '0.9)';
+        ctx.fill();
+
+        /* Subtle ring */
+        ctx.beginPath();
+        ctx.arc(x, y, 4.5, 0, Math.PI * 2);
+        ctx.strokeStyle = p.color + '0.25)';
+        ctx.lineWidth = 1;
+        ctx.stroke();
+
+        return true;
+      });
+
+      /* Draw nodes */
+      nodes.forEach(function(n) {
+        var isSpine = n.type === 'spine';
+        var isCtrl  = n.type === 'ctrl';
+        var r = isSpine ? 5 : (isCtrl ? 4 : 3.5);
+
+        /* Node dot */
+        ctx.beginPath();
+        ctx.arc(n.x, n.y, r, 0, Math.PI * 2);
+        ctx.fillStyle   = isCtrl ? AMBER + '0.9)' : (isSpine ? TEAL + '0.85)' : TEXT_MUTED + '0.7)');
+        ctx.strokeStyle = isCtrl ? AMBER + '0.4)' : (isSpine ? TEAL + '0.3)'  : TEXT_MUTED + '0.2)');
+        ctx.lineWidth   = 1;
+        ctx.fill();
+        ctx.stroke();
+
+        /* Node label */
+        ctx.font        = '10px "JetBrains Mono", monospace';
+        ctx.fillStyle   = TEXT_MUTED + '0.65)';
+        ctx.textAlign   = 'center';
+        ctx.textBaseline= 'top';
+        ctx.fillText(n.label, n.x, n.y + r + 5);
+      });
+
+      raf = requestAnimationFrame(draw);
+    }
+
+    function start() {
+      layout();
+      if (raf) cancelAnimationFrame(raf);
+      raf = requestAnimationFrame(draw);
+    }
+
+    /* Debounced resize */
+    var resizeTimer;
+    window.addEventListener('resize', function() {
+      clearTimeout(resizeTimer);
+      resizeTimer = setTimeout(start, 120);
+    });
+
+    /* Pause when tab hidden (saves CPU) */
+    document.addEventListener('visibilitychange', function() {
+      if (document.hidden) {
+        cancelAnimationFrame(raf);
+      } else {
+        raf = requestAnimationFrame(draw);
+      }
+    });
+
+    start();
+  })();
+
+
+  /* ── 2. SCROLL REVEAL ───────────────────────────
+     IntersectionObserver adds .visible to .reveal
+     elements as they enter the viewport.
+     ─────────────────────────────────────────────── */
+  (function initReveal() {
+    if (reduced) {
+      document.querySelectorAll('.reveal').forEach(function(el) {
+        el.classList.add('visible');
+      });
+      return;
+    }
+
+    var io = new IntersectionObserver(function(entries) {
+      entries.forEach(function(entry) {
+        if (entry.isIntersecting) {
+          entry.target.classList.add('visible');
+          io.unobserve(entry.target);
+        }
+      });
+    }, { threshold: 0.12, rootMargin: '0px 0px -40px 0px' });
+
+    /* Observe sections themselves */
+    document.querySelectorAll('section, header.hero .hero-label, header.hero .hero-name, header.hero .hero-title, header.hero .hero-statement, header.hero .hero-links').forEach(function(el) {
+      el.classList.add('reveal');
+      io.observe(el);
+    });
+
+    /* Project cards (already have .reveal from HTML) */
+    document.querySelectorAll('.reveal').forEach(function(el) {
+      io.observe(el);
+    });
+  })();
+
+
+  /* ── 3. TAG STAGGER ─────────────────────────────
+     When a .skill-cell enters the viewport,
+     its .tag children appear one by one.
+     ─────────────────────────────────────────────── */
+  (function initTags() {
+    if (reduced) {
+      document.querySelectorAll('.tag').forEach(function(t) {
+        t.classList.add('tag-visible');
+      });
+      return;
+    }
+
+    var io = new IntersectionObserver(function(entries) {
+      entries.forEach(function(entry) {
+        if (!entry.isIntersecting) return;
+        var tags = entry.target.querySelectorAll('.tag');
+        tags.forEach(function(tag, i) {
+          setTimeout(function() {
+            tag.classList.add('tag-visible');
+          }, i * 60);
+        });
+        io.unobserve(entry.target);
+      });
+    }, { threshold: 0.3 });
+
+    document.querySelectorAll('.skill-cell').forEach(function(cell) {
+      io.observe(cell);
+    });
+  })();
+
+})();
+</script>
+
+</body>
+</html>
